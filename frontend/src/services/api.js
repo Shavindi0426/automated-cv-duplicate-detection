@@ -1,4 +1,3 @@
-
 import axios from "axios";
 
 const API = axios.create({
@@ -8,13 +7,10 @@ const API = axios.create({
   },
 });
 
-// Check uploaded CVs for potential duplicates
-export const checkDuplicate = async (files) => {
+// Check one CV for potential duplicates
+export const checkDuplicate = async (file) => {
   const formData = new FormData();
-
-  files.forEach((file) => {
-    formData.append("files", file);
-  });
+  formData.append("file", file);
 
   const response = await API.post(
     "/cvs/check-duplicate",
@@ -26,11 +22,12 @@ export const checkDuplicate = async (files) => {
 
 // Confirm a pending CV upload
 export const confirmUpload = async (pendingId) => {
+  const formData = new URLSearchParams();
+  formData.append("pending_id", pendingId);
+
   const response = await API.post(
     "/cvs/confirm-upload",
-    {
-      pending_id: pendingId,
-    }
+    formData
   );
 
   return response.data;
@@ -38,26 +35,11 @@ export const confirmUpload = async (pendingId) => {
 
 // Cancel a pending CV upload
 export const cancelUpload = async (pendingId) => {
+  const formData = new URLSearchParams();
+  formData.append("pending_id", pendingId);
+
   const response = await API.post(
     "/cvs/cancel-upload",
-    {
-      pending_id: pendingId,
-    }
-  );
-
-  return response.data;
-};
-
-// Existing direct upload function
-export const uploadCVs = async (files) => {
-  const formData = new FormData();
-
-  files.forEach((file) => {
-    formData.append("files", file);
-  });
-
-  const response = await API.post(
-    "/cvs/upload",
     formData
   );
 

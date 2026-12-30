@@ -1,6 +1,10 @@
 
 import { useState, useRef } from "react";
-import { uploadCVs } from "../services/api";
+import {
+  checkDuplicate,
+  confirmUpload,
+  cancelUpload,
+} from "../services/api";
 
 import {
   UploadCloud,
@@ -9,7 +13,11 @@ import {
   Trash2,
   X,
   CheckCircle,
-  AlertCircle
+  AlertCircle,
+  User,
+  Mail,
+  Phone,
+  ShieldAlert,
 } from "lucide-react";
 
 const UploadCV = () => {
@@ -17,24 +25,30 @@ const UploadCV = () => {
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
-  const [uploadResults, setUploadResults] = useState(null);
+  const [reviewResults, setReviewResults] = useState([]);
+  const [processingId, setProcessingId] = useState(null);
 
   const fileInputRef = useRef(null);
 
   // Add and validate selected files
   const addFiles = (selectedFiles) => {
     setError("");
-    setUploadResults(null);
+    setReviewResults([]);
 
     const validFiles = [];
 
     const allowedTypes = [
       "application/pdf",
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ];
 
     Array.from(selectedFiles).forEach((file) => {
-      if (!allowedTypes.includes(file.type)) {
+      const isValidType =
+        allowedTypes.includes(file.type) ||
+        file.name.toLowerCase().endsWith(".pdf") ||
+        file.name.toLowerCase().endsWith(".docx");
+
+      if (!isValidType) {
         setError("Only PDF and DOCX files are supported.");
         return;
       }
@@ -67,20 +81,20 @@ const UploadCV = () => {
     });
   };
 
-  // Remove individual file
+  // Remove an individual selected file
   const removeFile = (index) => {
     setFiles((previous) =>
       previous.filter((_, i) => i !== index)
     );
 
-    setUploadResults(null);
+    setReviewResults([]);
     setError("");
   };
 
   // Clear all selected files
   const clearFiles = () => {
     setFiles([]);
-    setUploadResults(null);
+    setReviewResults([]);
     setError("");
   };
 
@@ -89,29 +103,110 @@ const UploadCV = () => {
     return (bytes / (1024 * 1024)).toFixed(2) + " MB";
   };
 
-  // Upload CVs to FastAPI backend
+  // Check each CV individually
   const handleUpload = async () => {
     if (files.length === 0) {
       setError("Please select at least one CV.");
       return;
     }
 
+    setUploading(true);
+    setError("");
+    setReviewResults([]);
+
+    const results = [];
+
+    for (let index = 0; index < files.length; index++) {
+      const file = files[index];
+
+      setProcessingId(file.name);
+
+      try {
+        const response = await checkDuplicate(file);
+
+        results.push({
+          fileName: file.name,
+          pendingId: response.pending_id,
+          candidateInfo: response.candidate_info,
+          isDuplicate: response.is_duplicate,
+          highestSimilarity: response.highest_similarity,
+          matches: response.matches || [],
+          message: response.message,
+          status: "pending",
+        });
+      } catch (err) {
+        results.push({
+          fileName: file.name,
+          status: "failed",
+          message:
+            err.response?.data?.detail ||
+            "Unable to process this CV.",
+        });
+      }
+
+      // Update the page after each CV is checked
+      setReviewResults([...results]);
+    }
+
+    setProcessingId(null);
+    setUploading(false);
+  };
+
+  // Confirm a pending upload
+  const handleConfirm = async (pendingId) => {
+    setProcessingId(pendingId);
+    setError("");
+
     try {
-      setUploading(true);
-      setError("");
-      setUploadResults(null);
+      await confirmUpload(pendingId);
 
-      const response = await uploadCVs(files);
-
-      setUploadResults(response);
-
+      setReviewResults((previous) =>
+        previous.map((item) =>
+          item.pendingId === pendingId
+            ? {
+                ...item,
+                status: "confirmed",
+                message: "CV uploaded successfully.",
+              }
+            : item
+        )
+      );
     } catch (err) {
       setError(
         err.response?.data?.detail ||
-        "Unable to upload CVs. Please check the backend server."
+        "Unable to confirm the CV upload."
       );
     } finally {
-      setUploading(false);
+      setProcessingId(null);
+    }
+  };
+
+  // Cancel a pending upload
+  const handleCancel = async (pendingId) => {
+    setProcessingId(pendingId);
+    setError("");
+
+    try {
+      await cancelUpload(pendingId);
+
+      setReviewResults((previous) =>
+        previous.map((item) =>
+          item.pendingId === pendingId
+            ? {
+                ...item,
+                status: "cancelled",
+                message: "Pending CV upload cancelled.",
+              }
+            : item
+        )
+      );
+    } catch (err) {
+      setError(
+        err.response?.data?.detail ||
+        "Unable to cancel the CV upload."
+      );
+    } finally {
+      setProcessingId(null);
     }
   };
 
@@ -151,7 +246,6 @@ const UploadCV = () => {
         </div>
 
         <h2>Drag and drop your CV files here</h2>
-
         <p>or select files from your computer</p>
 
         <button
@@ -185,7 +279,7 @@ const UploadCV = () => {
       {error && (
         <div className="upload-error">
           <AlertCircle size={18} />
-          <span>{error}</span>
+          <span>{typeof error === "string" ? error : "An error occurred."}</span>
         </div>
       )}
 
@@ -235,10 +329,7 @@ const UploadCV = () => {
                 </div>
 
                 <div className="file-actions">
-                  <CheckCircle
-                    size={19}
-                    color="#16a34a"
-                  />
+                  <CheckCircle size={19} color="#16a34a" />
 
                   <button
                     type="button"
@@ -255,7 +346,7 @@ const UploadCV = () => {
           </div>
         )}
 
-        {/* Upload Button */}
+        {/* Check Duplicate Button */}
         <div className="upload-footer">
           <span>
             {files.length} document(s) ready for processing
@@ -268,92 +359,221 @@ const UploadCV = () => {
             onClick={handleUpload}
           >
             <UploadCloud size={18} />
-            {uploading ? "Processing..." : "Upload CVs"}
+            {uploading ? "Checking CVs..." : "Check & Upload CVs"}
           </button>
         </div>
-
       </div>
 
-      {/* Actual Backend Processing Results */}
-      {uploadResults && (
+      {/* Duplicate Review Results */}
+      {reviewResults.length > 0 && (
         <div className="selected-files-card upload-results-card">
 
           <div className="selected-files-header">
             <div>
-              <h3>Upload Processing Results</h3>
+              <h3>Duplicate Detection Results</h3>
               <p>
-                Your CV documents have been processed by the backend.
+                Review the candidate information before confirming uploads.
               </p>
             </div>
-
-            <CheckCircle size={23} color="#16a34a" />
+            <ShieldAlert size={24} />
           </div>
 
-          {/* Summary */}
-          <div className="upload-result-summary">
+          {reviewResults.map((item, index) => (
+            <div
+              className="file-item"
+              key={`${item.fileName}-${index}`}
+              style={{
+                display: "block",
+                padding: "18px",
+                marginBottom: "15px",
+              }}
+            >
 
-            <div className="result-stat">
-              <strong>{uploadResults.total_files}</strong>
-              <span>Total Files</span>
-            </div>
-
-            <div className="result-stat">
-              <strong className="success-text">
-                {uploadResults.successful_uploads}
-              </strong>
-              <span>Successful</span>
-            </div>
-
-            <div className="result-stat">
-              <strong className="failure-text">
-                {uploadResults.failed_uploads}
-              </strong>
-              <span>Failed</span>
-            </div>
-
-          </div>
-
-          {/* Individual Results */}
-          <div className="file-list">
-
-            {uploadResults.results.map((item, index) => (
-              <div className="file-item" key={index}>
-
-                <div className="file-details">
-                  <div className="file-icon">
-                    <FileText size={22} />
-                  </div>
-
-                  <div>
-                    <strong>{item.filename}</strong>
-
-                    <span>{item.message}</span>
-
-                    {item.extracted_characters !== undefined && (
-                      <span>
-                        Extracted characters: {item.extracted_characters}
-                      </span>
-                    )}
-                  </div>
+              {/* File Heading */}
+              <div className="file-details">
+                <div className="file-icon">
+                  <FileText size={22} />
                 </div>
 
-                {item.status === "success" ? (
-                  <span className="result-status success-status">
-                    <CheckCircle size={15} />
-                    Success
-                  </span>
-                ) : (
-                  <span className="result-status failure-status">
-                    <AlertCircle size={15} />
-                    Failed
-                  </span>
-                )}
+                <div>
+                  <strong>{item.fileName}</strong>
 
+                  <span>
+                    {item.status === "pending" && "Awaiting recruiter review"}
+                    {item.status === "confirmed" && "Upload confirmed"}
+                    {item.status === "cancelled" && "Upload cancelled"}
+                    {item.status === "failed" && item.message}
+                  </span>
+                </div>
               </div>
-            ))}
 
-          </div>
+              {/* Candidate Information */}
+              {item.candidateInfo && (
+                <div style={{ marginTop: "18px" }}>
+                  <h4>Extracted Candidate Information</h4>
 
+                  <p>
+                    <User size={15} style={{ verticalAlign: "middle" }} />{" "}
+                    <strong>Name:</strong>{" "}
+                    {item.candidateInfo.full_name || "Not available"}
+                  </p>
+
+                  <p>
+                    <Mail size={15} style={{ verticalAlign: "middle" }} />{" "}
+                    <strong>Email:</strong>{" "}
+                    {item.candidateInfo.email || "Not available"}
+                  </p>
+
+                  <p>
+                    <Phone size={15} style={{ verticalAlign: "middle" }} />{" "}
+                    <strong>Phone:</strong>{" "}
+                    {item.candidateInfo.phone || "Not available"}
+                  </p>
+                </div>
+              )}
+
+              {/* Duplicate Information */}
+              {item.status !== "failed" && (
+                <div style={{ marginTop: "18px" }}>
+                  {item.isDuplicate ? (
+                    <>
+                      <div
+                        style={{
+                          padding: "12px",
+                          background: "#fff7ed",
+                          borderRadius: "8px",
+                          marginBottom: "15px",
+                        }}
+                      >
+                        <strong style={{ color: "#c2410c" }}>
+                          <AlertCircle
+                            size={17}
+                            style={{ verticalAlign: "middle" }}
+                          />{" "}
+                          Potential Duplicate Detected
+                        </strong>
+
+                        <p>
+                          Highest similarity:{" "}
+                          <strong>{item.highestSimilarity}%</strong>
+                        </p>
+
+                        <p>{item.message}</p>
+                      </div>
+
+                      <h4>Matching Existing Candidates</h4>
+
+                      {item.matches.map((match, matchIndex) => (
+                        <div
+                          key={`${match.document_id}-${matchIndex}`}
+                          style={{
+                            border: "1px solid #e5e7eb",
+                            borderRadius: "8px",
+                            padding: "14px",
+                            marginTop: "10px",
+                          }}
+                        >
+                          <strong>
+                            {match.candidate_info?.full_name ||
+                              "Unknown candidate"}
+                          </strong>
+
+                          <p>
+                            Candidate ID: {match.candidate_id}
+                          </p>
+
+                          <p>
+                            Email:{" "}
+                            {match.candidate_info?.email || "Not available"}
+                          </p>
+
+                          <p>
+                            Similarity:{" "}
+                            <strong>{match.similarity_score}%</strong>
+                          </p>
+
+                          <p>
+                            Existing CV: {match.original_filename}
+                          </p>
+                        </div>
+                      ))}
+                    </>
+                  ) : (
+                    <div
+                      style={{
+                        padding: "12px",
+                        background: "#f0fdf4",
+                        borderRadius: "8px",
+                        marginBottom: "15px",
+                      }}
+                    >
+                      <strong style={{ color: "#15803d" }}>
+                        <CheckCircle
+                          size={17}
+                          style={{ verticalAlign: "middle" }}
+                        />{" "}
+                        No Potential Duplicate Detected
+                      </strong>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Recruiter Actions */}
+              {item.status === "pending" && (
+                <div
+                  style={{
+                    display: "flex",
+                    gap: "12px",
+                    marginTop: "18px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="upload-submit-btn"
+                    disabled={processingId === item.pendingId}
+                    onClick={() => handleConfirm(item.pendingId)}
+                  >
+                    <CheckCircle size={17} />
+                    {processingId === item.pendingId
+                      ? "Processing..."
+                      : "Confirm Upload"}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="clear-btn"
+                    disabled={processingId === item.pendingId}
+                    onClick={() => handleCancel(item.pendingId)}
+                  >
+                    <X size={17} />
+                    Cancel Upload
+                  </button>
+                </div>
+              )}
+
+              {/* Final Status */}
+              {item.status === "confirmed" && (
+                <p className="success-text" style={{ marginTop: "15px" }}>
+                  <CheckCircle size={17} /> {item.message}
+                </p>
+              )}
+
+              {item.status === "cancelled" && (
+                <p style={{ color: "#b45309", marginTop: "15px" }}>
+                  <AlertCircle size={17} /> {item.message}
+                </p>
+              )}
+
+              {item.status === "failed" && (
+                <p className="failure-text" style={{ marginTop: "15px" }}>
+                  <AlertCircle size={17} /> {item.message}
+                </p>
+              )}
+
+            </div>
+          ))}
         </div>
       )}
 
