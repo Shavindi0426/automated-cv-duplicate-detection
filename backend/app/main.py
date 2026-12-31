@@ -3,6 +3,7 @@ import json
 import shutil
 from pathlib import Path
 from uuid import uuid4
+from datetime import datetime, timezone
 
 from fastapi import (
     FastAPI,
@@ -12,51 +13,71 @@ from fastapi import (
     Depends,
     Form
 )
+
 from fastapi.middleware.cors import CORSMiddleware
+
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+# Database configuration
+from app.database import Base, engine, get_db
 
+# Database models
 from app.models.candidate import Candidate
 from app.models.cv_document import CVDocument
+from app.models.duplicate_check import DuplicateCheck
+from app.models.duplicate_match import DuplicateMatch
 
+# Services
 from app.services.cv_extractor import extract_cv_text
 from app.services.extraction_service import extract_candidate_info
 from app.services.duplicate_service import compare_cv_with_existing
 
+# Routers
 from app.routers.candidates import router as candidates_router
 
 
 # =====================================================
-# 1. INITIALIZE FASTAPI
+# 1. DATABASE TABLE INITIALIZATION
+# =====================================================
+
+# Import all models before creating missing tables.
+# Existing tables and records will not be deleted.
+
+Base.metadata.create_all(bind=engine)
+
+
+# =====================================================
+# 2. INITIALIZE FASTAPI
 # =====================================================
 
 app = FastAPI(
     title="Automated CV Duplicate Detection System",
     description="NLP-powered recruitment application",
-    version="1.0.0"
+    version="1.1.0"
 )
 
 
 # =====================================================
-# 2. CORS CONFIGURATION
+# 3. CORS CONFIGURATION
 # =====================================================
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173"
+    ],
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["*"]
 )
-
 
 app.include_router(candidates_router)
 
 
 # =====================================================
-# 3. DIRECTORIES AND CONFIGURATION
+# 4. DIRECTORIES AND CONFIGURATION
 # =====================================================
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -73,7 +94,7 @@ ALLOWED_EXTENSIONS = {".pdf", ".docx"}
 
 
 # =====================================================
-# 4. HELPER FUNCTIONS
+# 5. HELPER FUNCTIONS
 # =====================================================
 
 def get_pending_paths(pending_id: str):
@@ -130,6 +151,7 @@ def enrich_duplicate_matches(db: Session, matches: list):
         comparison = dict(match)
 
         if candidate:
+
             comparison["candidate_info"] = {
                 "id": candidate.id,
                 "full_name": candidate.full_name,
@@ -139,7 +161,9 @@ def enrich_duplicate_matches(db: Session, matches: list):
                 "work_experience": candidate.work_experience,
                 "skills": candidate.skills
             }
+
         else:
+
             comparison["candidate_info"] = None
 
         enriched_matches.append(comparison)
@@ -147,15 +171,52 @@ def enrich_duplicate_matches(db: Session, matches: list):
     return enriched_matches
 
 
+def get_duplicate_check(db: Session, pending_id: str):
+
+    return (
+        db.query(DuplicateCheck)
+        .filter(
+            DuplicateCheck.pending_id == pending_id
+        )
+        .first()
+    )
+
+
+def save_duplicate_matches(
+    db: Session,
+    duplicate_check_id: int,
+    matches: list
+):
+    """
+    Save matching existing candidates in PostgreSQL.
+    """
+
+    for match in matches:
+
+        duplicate_match = DuplicateMatch(
+            duplicate_check_id=duplicate_check_id,
+            candidate_id=match.get("candidate_id"),
+            document_id=match.get("document_id"),
+            original_filename=match.get("original_filename"),
+            similarity_score=match.get("similarity_score", 0),
+            status="potential_duplicate"
+        )
+
+        db.add(duplicate_match)
+
+
 # =====================================================
-# 5. HOME AND HEALTH ENDPOINTS
+# 6. HOME AND HEALTH ENDPOINTS
 # =====================================================
 
 @app.get("/")
 def home():
 
     return {
-        "message": "Welcome to the Automated CV Duplicate Detection System!",
+        "message": (
+            "Welcome to the Automated CV Duplicate "
+            "Detection System!"
+        ),
         "status": "Backend is running successfully"
     }
 
@@ -170,17 +231,13 @@ def health_check():
 
 
 # =====================================================
-# 6. DASHBOARD STATISTICS
+# 7. DASHBOARD STATISTICS
 # =====================================================
 
 @app.get("/api/dashboard/stats")
 def get_dashboard_stats(db: Session = Depends(get_db)):
     """
     Return live dashboard statistics from PostgreSQL.
-
-    Unique candidates are calculated using distinct, non-empty
-    email addresses. Candidates without an email are counted
-    individually because they cannot be matched by email.
     """
 
     # Total candidate records
@@ -193,46 +250,133 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         db.query(func.count(CVDocument.id)).scalar() or 0
     )
 
-    # Distinct candidates with a non-empty email address
+    # Distinct candidates with non-empty email addresses
     candidates_with_email = (
-        db.query(func.count(func.distinct(Candidate.email)))
+        db.query(
+            func.count(func.distinct(Candidate.email))
+        )
         .filter(
             Candidate.email.isnot(None),
             func.trim(Candidate.email) != ""
         )
-        .scalar()
-        or 0
+        .scalar() or 0
     )
 
-    # Candidates without an email are counted individually
+    # Candidates without email addresses
     candidates_without_email = (
         db.query(func.count(Candidate.id))
         .filter(
             (Candidate.email.is_(None)) |
             (func.trim(Candidate.email) == "")
         )
-        .scalar()
-        or 0
+        .scalar() or 0
     )
 
     unique_candidates = (
         candidates_with_email + candidates_without_email
     )
 
+    # Count duplicate checks that are pending or confirmed
+    potential_duplicates = (
+        db.query(func.count(DuplicateCheck.id))
+        .filter(
+            DuplicateCheck.is_duplicate.is_(True),
+            DuplicateCheck.status.in_([
+                "pending",
+                "confirmed"
+            ])
+        )
+        .scalar() or 0
+    )
+
     return {
         "total_candidates": total_candidates,
         "total_cv_documents": total_cv_documents,
         "unique_candidates": unique_candidates,
-        "potential_duplicates": None,
-        "message": (
-            "Duplicate statistics will be available after "
-            "persistent duplicate tracking is implemented."
-        )
+        "potential_duplicates": potential_duplicates,
+        "message": "Live statistics retrieved from PostgreSQL."
     }
 
 
 # =====================================================
-# 6. CHECK DUPLICATE CV
+# 8. RECENT DUPLICATE DETECTION RESULTS
+# =====================================================
+
+@app.get("/api/dashboard/recent-detections")
+def get_recent_detections(
+    db: Session = Depends(get_db)
+):
+    """
+    Retrieve actual persistent duplicate detection records.
+    """
+
+    duplicate_checks = (
+        db.query(DuplicateCheck)
+        .filter(
+            DuplicateCheck.is_duplicate.is_(True),
+            DuplicateCheck.status.in_([
+                "pending",
+                "confirmed"
+            ])
+        )
+        .order_by(DuplicateCheck.created_at.desc())
+        .limit(10)
+        .all()
+    )
+
+    results = []
+
+    for check in duplicate_checks:
+
+        matches = (
+            db.query(DuplicateMatch)
+            .filter(
+                DuplicateMatch.duplicate_check_id == check.id
+            )
+            .all()
+        )
+
+        for match in matches:
+
+            candidate = None
+
+            if match.candidate_id:
+
+                candidate = (
+                    db.query(Candidate)
+                    .filter(
+                        Candidate.id == match.candidate_id
+                    )
+                    .first()
+                )
+
+            results.append({
+                "duplicate_check_id": check.id,
+                "candidate_name": (
+                    candidate.full_name
+                    if candidate
+                    else check.candidate_name
+                ),
+                "filename": check.filename,
+                "similarity_score": match.similarity_score,
+                "status": check.status,
+                "candidate_id": match.candidate_id,
+                "document_id": match.document_id,
+                "created_at": (
+                    check.created_at.isoformat()
+                    if check.created_at
+                    else None
+                )
+            })
+
+    return {
+        "total_results": len(results),
+        "results": results
+    }
+
+
+# =====================================================
+# 9. CHECK DUPLICATE CV
 # =====================================================
 
 @app.post("/api/cvs/check-duplicate")
@@ -250,7 +394,7 @@ async def check_duplicate_cv(
 
     try:
 
-        # Validate extension
+        # Validate file extension
         if extension not in ALLOWED_EXTENSIONS:
 
             raise HTTPException(
@@ -268,7 +412,7 @@ async def check_duplicate_cv(
                 detail="The uploaded file is empty."
             )
 
-        # Validate size
+        # Validate file size
         if len(content) > MAX_FILE_SIZE:
 
             raise HTTPException(
@@ -303,11 +447,11 @@ async def check_duplicate_cv(
             existing_documents
         )
 
-        # Retrieve existing candidate information
+        # Retrieve matching candidate information
         comparison_matches = enrich_duplicate_matches(
-        db,
-        duplicate_result["matches"]
-    )
+            db,
+            duplicate_result["matches"]
+        )
 
         # Generate temporary upload ID
         pending_id = uuid4().hex
@@ -323,51 +467,78 @@ async def check_duplicate_cv(
         # Save CV temporarily
         pending_path.write_bytes(content)
 
-        # Store metadata
+        # Store temporary metadata
         metadata = {
-
             "pending_id": pending_id,
-
             "original_filename": original_filename,
-
             "extension": extension,
-
             "file_size": len(content),
-
             "candidate_data": candidate_data,
-
             "reviewed_match_ids": [
                 match["document_id"]
                 for match in duplicate_result["matches"]
             ],
-
-            "created_at": __import__("datetime").datetime.now().isoformat()
-
+            "created_at": datetime.now(
+                timezone.utc
+            ).isoformat()
         }
 
         metadata_path.write_text(
-            json.dumps(metadata, ensure_ascii=False, indent=4),
+            json.dumps(
+                metadata,
+                ensure_ascii=False,
+                indent=4
+            ),
             encoding="utf-8"
         )
 
+        # =============================================
+        # SAVE DUPLICATE CHECK IN DATABASE
+        # =============================================
+
+        duplicate_check = DuplicateCheck(
+            pending_id=pending_id,
+            filename=original_filename,
+            candidate_name=candidate_data.get("full_name"),
+            candidate_email=candidate_data.get("email"),
+            is_duplicate=duplicate_result["is_duplicate"],
+            highest_similarity=duplicate_result[
+                "highest_similarity"
+            ],
+            status="pending",
+            message=(
+                "Potential duplicate CV detected."
+                if duplicate_result["is_duplicate"]
+                else "No potential duplicate detected."
+            )
+        )
+
+        db.add(duplicate_check)
+
+        # Generate duplicate check ID
+        db.flush()
+
+        # Save matching existing candidates
+        save_duplicate_matches(
+            db,
+            duplicate_check.id,
+            duplicate_result["matches"]
+        )
+
+        # Commit persistent duplicate records
+        db.commit()
+
         return {
-
             "status": "checked",
-
             "pending_id": pending_id,
-
             "filename": original_filename,
-
             "candidate_info": candidate_data,
-
             "is_duplicate": duplicate_result["is_duplicate"],
-
             "threshold": duplicate_result["threshold"],
-
-            "highest_similarity": duplicate_result["highest_similarity"],
-
-           "matches": comparison_matches,
-
+            "highest_similarity": (
+                duplicate_result["highest_similarity"]
+            ),
+            "matches": comparison_matches,
             "message": (
                 "Potential duplicate CV detected. "
                 "Please review the matching candidates."
@@ -375,15 +546,11 @@ async def check_duplicate_cv(
                 else "No potential duplicate detected. "
                      "The CV is ready for confirmation."
             )
-
         }
 
     except HTTPException:
-        raise
 
-    except Exception as error:
-
-        print(f"CV duplicate checking error: {error}")
+        db.rollback()
 
         if pending_path and pending_path.exists():
             pending_path.unlink()
@@ -391,17 +558,32 @@ async def check_duplicate_cv(
         if metadata_path and metadata_path.exists():
             metadata_path.unlink()
 
+        raise
+
+    except Exception as error:
+
+        db.rollback()
+
+        if pending_path and pending_path.exists():
+            pending_path.unlink()
+
+        if metadata_path and metadata_path.exists():
+            metadata_path.unlink()
+
+        print(f"CV duplicate checking error: {error}")
+
         raise HTTPException(
             status_code=500,
             detail="Unable to process the uploaded CV."
         )
 
     finally:
+
         await file.close()
 
 
 # =====================================================
-# 7. CONFIRM AND SAVE CV
+# 10. CONFIRM AND SAVE CV
 # =====================================================
 
 @app.post("/api/cvs/confirm-upload")
@@ -434,6 +616,26 @@ def confirm_upload(
 
     try:
 
+        # Retrieve persistent duplicate check
+        duplicate_check = get_duplicate_check(
+            db,
+            pending_id
+        )
+
+        if duplicate_check is None:
+
+            raise HTTPException(
+                status_code=404,
+                detail="Duplicate check record not found."
+            )
+
+        if duplicate_check.status != "pending":
+
+            raise HTTPException(
+                status_code=409,
+                detail="This upload has already been reviewed."
+            )
+
         # Read temporary metadata
         metadata = json.loads(
             metadata_path.read_text(encoding="utf-8")
@@ -452,6 +654,7 @@ def confirm_upload(
         content = pending_path.read_bytes()
 
         if len(content) > MAX_FILE_SIZE:
+
             raise HTTPException(
                 status_code=400,
                 detail="Temporary CV exceeds the size limit."
@@ -462,6 +665,13 @@ def confirm_upload(
             original_filename,
             content
         )
+
+        if not extracted_text or not extracted_text.strip():
+
+            raise HTTPException(
+                status_code=400,
+                detail="No readable text found in the document."
+            )
 
         # Extract candidate information again
         candidate_data = extract_candidate_info(
@@ -476,7 +686,7 @@ def confirm_upload(
             existing_documents
         )
 
-        # Identify matches that were not shown during review
+        # Identify matches not shown during initial review
         reviewed_ids = set(
             metadata.get("reviewed_match_ids", [])
         )
@@ -498,10 +708,13 @@ def confirm_upload(
                         "Please review the updated results."
                     ),
                     "is_duplicate": True,
-                    "highest_similarity": duplicate_result[
-                        "highest_similarity"
-                    ],
-                    "matches": duplicate_result["matches"]
+                    "highest_similarity": (
+                        duplicate_result["highest_similarity"]
+                    ),
+                    "matches": enrich_duplicate_matches(
+                        db,
+                        duplicate_result["matches"]
+                    )
                 }
             )
 
@@ -546,38 +759,37 @@ def confirm_upload(
             permanent_path
         )
 
-        # Commit both database records
+        # Update duplicate check status
+        duplicate_check.status = "confirmed"
+        duplicate_check.reviewed_at = datetime.now(
+            timezone.utc
+        )
+
+        # Commit all database records
         db.commit()
 
         db.refresh(candidate)
         db.refresh(cv_document)
+        db.refresh(duplicate_check)
 
         # Delete temporary files after successful save
         pending_path.unlink(missing_ok=True)
         metadata_path.unlink(missing_ok=True)
 
         return {
-
             "status": "success",
-
             "candidate_id": candidate.id,
-
             "candidate_name": candidate.full_name,
-
             "email": candidate.email,
-
             "document_id": cv_document.id,
-
             "filename": original_filename,
-
             "stored_filename": stored_filename,
-
             "extracted_characters": len(extracted_text),
-
+            "duplicate_check_status": duplicate_check.status,
             "message": (
-                "CV uploaded and candidate information saved successfully."
+                "CV uploaded and candidate information "
+                "saved successfully."
             )
-
         }
 
     except HTTPException:
@@ -596,17 +808,21 @@ def confirm_upload(
 
         raise HTTPException(
             status_code=500,
-            detail="Unable to save the confirmed CV. Check backend logs."
+            detail=(
+                "Unable to save the confirmed CV. "
+                "Check backend logs."
+            )
         )
 
 
 # =====================================================
-# 8. CANCEL TEMPORARY UPLOAD
+# 11. CANCEL TEMPORARY UPLOAD
 # =====================================================
 
 @app.post("/api/cvs/cancel-upload")
 def cancel_upload(
-    pending_id: str = Form(...)
+    pending_id: str = Form(...),
+    db: Session = Depends(get_db)
 ):
 
     pdf_path, docx_path, metadata_path = (
@@ -626,16 +842,60 @@ def cancel_upload(
             detail="Temporary CV not found."
         )
 
-    # Remove temporary files
-    for path in pending_files:
+    try:
 
-        if path.is_file():
-            path.unlink()
+        # Retrieve persistent duplicate check
+        duplicate_check = get_duplicate_check(
+            db,
+            pending_id
+        )
 
-    return {
+        if duplicate_check is None:
 
-        "status": "cancelled",
+            raise HTTPException(
+                status_code=404,
+                detail="Duplicate check record not found."
+            )
 
-        "message": "Temporary CV discarded successfully."
+        if duplicate_check.status != "pending":
 
-    }
+            raise HTTPException(
+                status_code=409,
+                detail="This upload has already been reviewed."
+            )
+
+        # Update duplicate check status
+        duplicate_check.status = "cancelled"
+        duplicate_check.reviewed_at = datetime.now(
+            timezone.utc
+        )
+
+        db.commit()
+
+        # Remove temporary files
+        for path in pending_files:
+
+            if path.is_file():
+                path.unlink()
+
+        return {
+            "status": "cancelled",
+            "pending_id": pending_id,
+            "message": "Pending CV upload cancelled successfully."
+        }
+
+    except HTTPException:
+
+        db.rollback()
+        raise
+
+    except Exception as error:
+
+        db.rollback()
+
+        print(f"CV cancellation error: {error}")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to cancel the pending CV upload."
+        )
