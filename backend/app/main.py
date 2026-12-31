@@ -13,6 +13,7 @@ from fastapi import (
     Form
 )
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -165,6 +166,68 @@ def health_check():
     return {
         "status": "healthy",
         "application": "CV Duplicate Detection API"
+    }
+
+
+# =====================================================
+# 6. DASHBOARD STATISTICS
+# =====================================================
+
+@app.get("/api/dashboard/stats")
+def get_dashboard_stats(db: Session = Depends(get_db)):
+    """
+    Return live dashboard statistics from PostgreSQL.
+
+    Unique candidates are calculated using distinct, non-empty
+    email addresses. Candidates without an email are counted
+    individually because they cannot be matched by email.
+    """
+
+    # Total candidate records
+    total_candidates = (
+        db.query(func.count(Candidate.id)).scalar() or 0
+    )
+
+    # Total CV documents
+    total_cv_documents = (
+        db.query(func.count(CVDocument.id)).scalar() or 0
+    )
+
+    # Distinct candidates with a non-empty email address
+    candidates_with_email = (
+        db.query(func.count(func.distinct(Candidate.email)))
+        .filter(
+            Candidate.email.isnot(None),
+            func.trim(Candidate.email) != ""
+        )
+        .scalar()
+        or 0
+    )
+
+    # Candidates without an email are counted individually
+    candidates_without_email = (
+        db.query(func.count(Candidate.id))
+        .filter(
+            (Candidate.email.is_(None)) |
+            (func.trim(Candidate.email) == "")
+        )
+        .scalar()
+        or 0
+    )
+
+    unique_candidates = (
+        candidates_with_email + candidates_without_email
+    )
+
+    return {
+        "total_candidates": total_candidates,
+        "total_cv_documents": total_cv_documents,
+        "unique_candidates": unique_candidates,
+        "potential_duplicates": None,
+        "message": (
+            "Duplicate statistics will be available after "
+            "persistent duplicate tracking is implemented."
+        )
     }
 
 
