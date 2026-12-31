@@ -1,5 +1,6 @@
 
 import { useState, useRef } from "react";
+
 import {
   checkDuplicate,
   confirmUpload,
@@ -124,14 +125,23 @@ const UploadCV = () => {
       try {
         const response = await checkDuplicate(file);
 
+        // Validate backend response
+        if (!response.pending_id) {
+          throw new Error(
+            "The backend did not return a pending upload ID."
+          );
+        }
+
         results.push({
           fileName: file.name,
           pendingId: response.pending_id,
-          candidateInfo: response.candidate_info,
-          isDuplicate: response.is_duplicate,
-          highestSimilarity: response.highest_similarity,
-          matches: response.matches || [],
-          message: response.message,
+          candidateInfo: response.candidate_info || {},
+          isDuplicate: Boolean(response.is_duplicate),
+          highestSimilarity: response.highest_similarity ?? 0,
+          matches: Array.isArray(response.matches)
+            ? response.matches
+            : [],
+          message: response.message || "",
           status: "pending",
         });
       } catch (err) {
@@ -140,6 +150,7 @@ const UploadCV = () => {
           status: "failed",
           message:
             err.response?.data?.detail ||
+            err.message ||
             "Unable to process this CV.",
         });
       }
@@ -154,6 +165,8 @@ const UploadCV = () => {
 
   // Confirm a pending upload
   const handleConfirm = async (pendingId) => {
+    if (!pendingId || processingId) return;
+
     setProcessingId(pendingId);
     setError("");
 
@@ -174,6 +187,7 @@ const UploadCV = () => {
     } catch (err) {
       setError(
         err.response?.data?.detail ||
+        err.message ||
         "Unable to confirm the CV upload."
       );
     } finally {
@@ -183,6 +197,8 @@ const UploadCV = () => {
 
   // Cancel a pending upload
   const handleCancel = async (pendingId) => {
+    if (!pendingId || processingId) return;
+
     setProcessingId(pendingId);
     setError("");
 
@@ -203,6 +219,7 @@ const UploadCV = () => {
     } catch (err) {
       setError(
         err.response?.data?.detail ||
+        err.message ||
         "Unable to cancel the CV upload."
       );
     } finally {
@@ -238,7 +255,10 @@ const UploadCV = () => {
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          addFiles(e.dataTransfer.files);
+
+          if (!uploading) {
+            addFiles(e.dataTransfer.files);
+          }
         }}
       >
         <div className="upload-icon">
@@ -279,7 +299,7 @@ const UploadCV = () => {
       {error && (
         <div className="upload-error">
           <AlertCircle size={18} />
-          <span>{typeof error === "string" ? error : "An error occurred."}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -375,6 +395,7 @@ const UploadCV = () => {
                 Review the candidate information before confirming uploads.
               </p>
             </div>
+
             <ShieldAlert size={24} />
           </div>
 
@@ -399,9 +420,15 @@ const UploadCV = () => {
                   <strong>{item.fileName}</strong>
 
                   <span>
-                    {item.status === "pending" && "Awaiting recruiter review"}
-                    {item.status === "confirmed" && "Upload confirmed"}
-                    {item.status === "cancelled" && "Upload cancelled"}
+                    {item.status === "pending" &&
+                      "Awaiting recruiter review"}
+
+                    {item.status === "confirmed" &&
+                      "Upload confirmed"}
+
+                    {item.status === "cancelled" &&
+                      "Upload cancelled"}
+
                     {item.status === "failed" && item.message}
                   </span>
                 </div>
@@ -413,19 +440,28 @@ const UploadCV = () => {
                   <h4>Extracted Candidate Information</h4>
 
                   <p>
-                    <User size={15} style={{ verticalAlign: "middle" }} />{" "}
+                    <User
+                      size={15}
+                      style={{ verticalAlign: "middle" }}
+                    />{" "}
                     <strong>Name:</strong>{" "}
                     {item.candidateInfo.full_name || "Not available"}
                   </p>
 
                   <p>
-                    <Mail size={15} style={{ verticalAlign: "middle" }} />{" "}
+                    <Mail
+                      size={15}
+                      style={{ verticalAlign: "middle" }}
+                    />{" "}
                     <strong>Email:</strong>{" "}
                     {item.candidateInfo.email || "Not available"}
                   </p>
 
                   <p>
-                    <Phone size={15} style={{ verticalAlign: "middle" }} />{" "}
+                    <Phone
+                      size={15}
+                      style={{ verticalAlign: "middle" }}
+                    />{" "}
                     <strong>Phone:</strong>{" "}
                     {item.candidateInfo.phone || "Not available"}
                   </p>
@@ -455,7 +491,9 @@ const UploadCV = () => {
 
                         <p>
                           Highest similarity:{" "}
-                          <strong>{item.highestSimilarity}%</strong>
+                          <strong>
+                            {item.highestSimilarity}%
+                          </strong>
                         </p>
 
                         <p>{item.message}</p>
@@ -465,7 +503,7 @@ const UploadCV = () => {
 
                       {item.matches.map((match, matchIndex) => (
                         <div
-                          key={`${match.document_id}-${matchIndex}`}
+                          key={`${match.document_id ?? "match"}-${matchIndex}`}
                           style={{
                             border: "1px solid #e5e7eb",
                             borderRadius: "8px",
@@ -479,21 +517,26 @@ const UploadCV = () => {
                           </strong>
 
                           <p>
-                            Candidate ID: {match.candidate_id}
+                            Candidate ID:{" "}
+                            {match.candidate_id ?? "Not available"}
                           </p>
 
                           <p>
                             Email:{" "}
-                            {match.candidate_info?.email || "Not available"}
+                            {match.candidate_info?.email ||
+                              "Not available"}
                           </p>
 
                           <p>
                             Similarity:{" "}
-                            <strong>{match.similarity_score}%</strong>
+                            <strong>
+                              {match.similarity_score}%
+                            </strong>
                           </p>
 
                           <p>
-                            Existing CV: {match.original_filename}
+                            Existing CV:{" "}
+                            {match.original_filename || "Not available"}
                           </p>
                         </div>
                       ))}
@@ -532,10 +575,11 @@ const UploadCV = () => {
                   <button
                     type="button"
                     className="upload-submit-btn"
-                    disabled={processingId === item.pendingId}
+                    disabled={processingId !== null}
                     onClick={() => handleConfirm(item.pendingId)}
                   >
                     <CheckCircle size={17} />
+
                     {processingId === item.pendingId
                       ? "Processing..."
                       : "Confirm Upload"}
@@ -544,7 +588,7 @@ const UploadCV = () => {
                   <button
                     type="button"
                     className="clear-btn"
-                    disabled={processingId === item.pendingId}
+                    disabled={processingId !== null}
                     onClick={() => handleCancel(item.pendingId)}
                   >
                     <X size={17} />
@@ -555,19 +599,30 @@ const UploadCV = () => {
 
               {/* Final Status */}
               {item.status === "confirmed" && (
-                <p className="success-text" style={{ marginTop: "15px" }}>
+                <p
+                  className="success-text"
+                  style={{ marginTop: "15px" }}
+                >
                   <CheckCircle size={17} /> {item.message}
                 </p>
               )}
 
               {item.status === "cancelled" && (
-                <p style={{ color: "#b45309", marginTop: "15px" }}>
+                <p
+                  style={{
+                    color: "#b45309",
+                    marginTop: "15px",
+                  }}
+                >
                   <AlertCircle size={17} /> {item.message}
                 </p>
               )}
 
               {item.status === "failed" && (
-                <p className="failure-text" style={{ marginTop: "15px" }}>
+                <p
+                  className="failure-text"
+                  style={{ marginTop: "15px" }}
+                >
                   <AlertCircle size={17} /> {item.message}
                 </p>
               )}

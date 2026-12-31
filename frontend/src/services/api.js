@@ -1,3 +1,4 @@
+
 import axios from "axios";
 
 const API = axios.create({
@@ -41,6 +42,21 @@ export const cancelUpload = async (pendingId) => {
   const response = await API.post(
     "/cvs/cancel-upload",
     formData
+  );
+
+  return response.data;
+};
+
+// Fetch live dashboard statistics
+export const getDashboardStats = async () => {
+  const response = await API.get("/dashboard/stats");
+  return response.data;
+};
+
+// Fetch recent duplicate detection records
+export const getRecentDetections = async () => {
+  const response = await API.get(
+    "/dashboard/recent-detections"
   );
 
   return response.data;

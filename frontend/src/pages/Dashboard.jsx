@@ -7,42 +7,77 @@ import {
   CopyCheck,
   ShieldCheck,
   Clock3,
-  ArrowUpRight,
   AlertCircle,
   RefreshCw,
+  CheckCircle,
 } from "lucide-react";
 
 import StatCard from "../components/StatCard";
-import API from "../services/api";
+
+import {
+  getDashboardStats,
+  getRecentDetections,
+} from "../services/api";
 
 const Dashboard = () => {
   const [stats, setStats] = useState(null);
+  const [recentDetections, setRecentDetections] = useState([]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [recentError, setRecentError] = useState("");
 
-  // Fetch live dashboard statistics
-  const fetchDashboardStats = async () => {
+  // Fetch dashboard statistics and recent detections
+  const fetchDashboardData = async () => {
+    setLoading(true);
+    setError("");
+    setRecentError("");
+
     try {
-      setLoading(true);
-      setError("");
+      const [statsResult, detectionsResult] =
+        await Promise.allSettled([
+          getDashboardStats(),
+          getRecentDetections(),
+        ]);
 
-      const response = await API.get("/dashboard/stats");
+      // Handle statistics response
+      if (statsResult.status === "fulfilled") {
+        setStats(statsResult.value);
+      } else {
+        console.error(
+          "Dashboard statistics error:",
+          statsResult.reason
+        );
 
-      setStats(response.data);
-    } catch (err) {
-      console.error("Dashboard statistics error:", err);
+        setError(
+          statsResult.reason?.response?.data?.detail ||
+          "Unable to load dashboard statistics."
+        );
+      }
 
-      setError(
-        err.response?.data?.detail ||
-        "Unable to load dashboard statistics. Please check the backend server."
-      );
+      // Handle recent detections response
+      if (detectionsResult.status === "fulfilled") {
+        setRecentDetections(
+          detectionsResult.value.results || []
+        );
+      } else {
+        console.error(
+          "Recent detection error:",
+          detectionsResult.reason
+        );
+
+        setRecentError(
+          detectionsResult.reason?.response?.data?.detail ||
+          "Unable to load recent detection results."
+        );
+      }
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchDashboardStats();
+    fetchDashboardData();
   }, []);
 
   // Format numbers
@@ -54,31 +89,43 @@ const Dashboard = () => {
     return Number(value).toLocaleString();
   };
 
-  // Recent detection results are still sample data.
-  // They will be connected to persistent duplicate tracking later.
-  const activities = [
-    {
-      name: "John Smith",
-      file: "John_Smith_CV.pdf",
-      similarity: "96%",
-      status: "High similarity",
-      color: "danger",
-    },
-    {
-      name: "Sarah Williams",
-      file: "Sarah_Williams_CV.docx",
-      similarity: "84%",
-      status: "Needs review",
-      color: "warning",
-    },
-    {
-      name: "Michael Brown",
-      file: "Michael_Brown_CV.pdf",
-      similarity: "23%",
-      status: "Unique",
-      color: "success",
-    },
-  ];
+  // Format similarity percentage
+  const formatSimilarity = (value) => {
+    if (value === null || value === undefined) {
+      return "N/A";
+    }
+
+    return `${Number(value).toFixed(0)}%`;
+  };
+
+  // Format detection status
+  const getStatusDetails = (status) => {
+    switch (status?.toLowerCase()) {
+      case "confirmed":
+        return {
+          label: "Confirmed duplicate",
+          color: "danger",
+        };
+
+      case "potential_duplicate":
+        return {
+          label: "Potential duplicate",
+          color: "warning",
+        };
+
+      case "cancelled":
+        return {
+          label: "Cancelled",
+          color: "warning",
+        };
+
+      default:
+        return {
+          label: status || "Unknown",
+          color: "success",
+        };
+    }
+  };
 
   return (
     <div className="dashboard-content">
@@ -87,6 +134,7 @@ const Dashboard = () => {
       <div className="welcome-section">
         <div>
           <h1>Dashboard Overview</h1>
+
           <p>
             Welcome back! Here's what's happening
             with your candidate database.
@@ -103,11 +151,11 @@ const Dashboard = () => {
       {loading && (
         <div className="upload-error">
           <RefreshCw size={18} />
-          <span>Loading dashboard statistics...</span>
+          <span>Loading dashboard data...</span>
         </div>
       )}
 
-      {/* Error State */}
+      {/* Statistics Error */}
       {error && (
         <div className="upload-error">
           <AlertCircle size={18} />
@@ -116,7 +164,7 @@ const Dashboard = () => {
           <button
             type="button"
             className="text-button"
-            onClick={fetchDashboardStats}
+            onClick={fetchDashboardData}
           >
             Retry
           </button>
@@ -130,7 +178,9 @@ const Dashboard = () => {
 
             <StatCard
               title="Total CVs Uploaded"
-              value={formatNumber(stats.total_cv_documents)}
+              value={formatNumber(
+                stats.total_cv_documents
+              )}
               description="Documents stored in database"
               icon={FileText}
               color="blue"
@@ -138,7 +188,9 @@ const Dashboard = () => {
 
             <StatCard
               title="Total Candidates"
-              value={formatNumber(stats.total_candidates)}
+              value={formatNumber(
+                stats.total_candidates
+              )}
               description="Registered candidate profiles"
               icon={Users}
               color="purple"
@@ -146,23 +198,19 @@ const Dashboard = () => {
 
             <StatCard
               title="Potential Duplicates"
-              value={
-                stats.potential_duplicates === null
-                  ? "N/A"
-                  : formatNumber(stats.potential_duplicates)
-              }
-              description={
-                stats.potential_duplicates === null
-                  ? "Duplicate tracking not implemented yet"
-                  : "Require HR review"
-              }
+              value={formatNumber(
+                stats.potential_duplicates
+              )}
+              description="Recorded duplicate checks"
               icon={CopyCheck}
               color="orange"
             />
 
             <StatCard
               title="Unique Candidates"
-              value={formatNumber(stats.unique_candidates)}
+              value={formatNumber(
+                stats.unique_candidates
+              )}
               description="Based on distinct email addresses"
               icon={ShieldCheck}
               color="green"
@@ -179,18 +227,25 @@ const Dashboard = () => {
               <div className="card-heading">
                 <div>
                   <h3>Recent Detection Results</h3>
-                  <p>Illustrative detection records</p>
+
+                  <p>
+                    Latest records retrieved from PostgreSQL
+                  </p>
                 </div>
 
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled
-                  title="Persistent duplicate tracking will be implemented next"
-                >
-                  View all <ArrowUpRight size={16} />
-                </button>
+                <span className="date-label">
+                  <CheckCircle size={15} />
+                  Live records
+                </span>
               </div>
+
+              {/* Recent Detection Error */}
+              {recentError && (
+                <div className="upload-error">
+                  <AlertCircle size={18} />
+                  <span>{recentError}</span>
+                </div>
+              )}
 
               <div className="table-wrapper">
                 <table>
@@ -204,27 +259,57 @@ const Dashboard = () => {
                   </thead>
 
                   <tbody>
-                    {activities.map((item, index) => (
-                      <tr key={index}>
-                        <td>{item.name}</td>
+                    {recentDetections.length > 0 ? (
+                      recentDetections.map((item) => {
+                        const statusDetails =
+                          getStatusDetails(item.status);
 
-                        <td>{item.file}</td>
+                        return (
+                          <tr key={item.duplicate_check_id}>
+                            <td>
+                              {item.candidate_name || "Unknown"}
+                            </td>
 
-                        <td>
-                          <strong>{item.similarity}</strong>
-                        </td>
+                            <td>{item.filename}</td>
 
-                        <td>
-                          <span
-                            className={`status-badge ${item.color}`}
-                          >
-                            {item.status}
-                          </span>
+                            <td>
+                              <strong>
+                                {formatSimilarity(
+                                  item.similarity_score
+                                )}
+                              </strong>
+                            </td>
+
+                            <td>
+                              <span
+                                className={`status-badge ${statusDetails.color}`}
+                              >
+                                {statusDetails.label}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan="4">
+                          <div className="empty-files">
+                            <FileText size={30} />
+
+                            <p>
+                              No duplicate detection records found.
+                            </p>
+                          </div>
                         </td>
                       </tr>
-                    ))}
+                    )}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="recent-results-footer">
+                Showing {recentDetections.length} detection
+                record(s).
               </div>
 
             </div>
@@ -240,6 +325,7 @@ const Dashboard = () => {
                 <strong>
                   {formatNumber(stats.total_candidates)}
                 </strong>
+
                 <span>Total candidate records</span>
               </div>
 
@@ -261,15 +347,13 @@ const Dashboard = () => {
                 </span>
 
                 <strong>
-                  {stats.potential_duplicates === null
-                    ? "Not tracked"
-                    : formatNumber(stats.potential_duplicates)}
+                  {formatNumber(stats.potential_duplicates)}
                 </strong>
               </div>
 
               <p className="summary-note">
-                Statistics are retrieved from PostgreSQL.
-                Duplicate tracking will be integrated separately.
+                Statistics and recent detection records
+                are retrieved from the PostgreSQL database.
               </p>
 
             </div>
