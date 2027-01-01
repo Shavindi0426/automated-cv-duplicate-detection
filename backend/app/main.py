@@ -1,9 +1,13 @@
 
 import json
+import csv
+import io
 import shutil
 from pathlib import Path
 from uuid import uuid4
 from datetime import datetime, timezone
+
+from fastapi.responses import StreamingResponse
 
 from fastapi import (
     FastAPI,
@@ -753,6 +757,13 @@ def confirm_upload(
 
         db.add(cv_document)
 
+        # Generate the CV document ID
+        db.flush()
+
+        # Link the confirmed upload to its candidate and document
+        duplicate_check.candidate_id = candidate.id
+        duplicate_check.document_id = cv_document.id
+
         # Save permanent physical file
         shutil.copy2(
             pending_path,
@@ -899,3 +910,117 @@ def cancel_upload(
             status_code=500,
             detail="Unable to cancel the pending CV upload."
         )
+
+
+# =====================================================
+# 12. EXPORT CV DUPLICATE DETECTION REPORT
+# =====================================================
+
+@app.get("/api/reports/export-csv")
+def export_duplicate_report(db: Session = Depends(get_db)):
+    """
+    Export confirmed CV upload records, including
+    duplicate and non-duplicate CVs, as a CSV report.
+    """
+
+    records = (
+        db.query(DuplicateCheck)
+        .filter(DuplicateCheck.status == "confirmed")
+        .order_by(DuplicateCheck.created_at.desc())
+        .all()
+    )
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+
+    writer.writerow([
+        "Candidate Name",
+        "Candidate Email",
+        "CV Document",
+        "Similarity Score",
+        "Is Duplicate",
+        "Status",
+        "Candidate ID",
+        "Document ID",
+        "Date"
+    ])
+
+    for record in records:
+
+        # Start with IDs stored in DuplicateCheck
+        candidate_id = record.candidate_id
+        document_id = record.document_id
+
+        # If IDs are missing, find the saved CV document
+        if not candidate_id or not document_id:
+
+            saved_document = (
+                db.query(CVDocument)
+                .join(
+                    Candidate,
+                    CVDocument.candidate_id == Candidate.id
+                )
+                .filter(
+                    CVDocument.original_filename == record.filename,
+                    Candidate.full_name == record.candidate_name
+                )
+                .order_by(CVDocument.id.desc())
+                .first()
+            )
+
+            if saved_document:
+
+                if not candidate_id:
+                    candidate_id = saved_document.candidate_id
+
+                if not document_id:
+                    document_id = saved_document.id
+
+        # Final fallback: use the best matching existing record
+        if not candidate_id or not document_id:
+
+            best_match = (
+                db.query(DuplicateMatch)
+                .filter(
+                    DuplicateMatch.duplicate_check_id == record.id
+                )
+                .order_by(
+                    DuplicateMatch.similarity_score.desc()
+                )
+                .first()
+            )
+
+            if best_match:
+
+                if not candidate_id:
+                    candidate_id = best_match.candidate_id
+
+                if not document_id:
+                    document_id = best_match.document_id
+
+        writer.writerow([
+            record.candidate_name or "N/A",
+            record.candidate_email or "N/A",
+            record.filename,
+            f"{record.highest_similarity:.2f}%",
+            "Yes" if record.is_duplicate else "No",
+            record.status,
+            candidate_id or "N/A",
+            document_id or "N/A",
+            (
+                record.created_at.strftime("%Y-%m-%d %H:%M:%S")
+                if record.created_at
+                else "N/A"
+            )
+        ])
+
+    output.seek(0)
+
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition":
+                "attachment; filename=cv_duplicate_detection_report.csv"
+        }
+    )

@@ -7,6 +7,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Text,
+    ForeignKey,
     func
 )
 
@@ -48,6 +49,20 @@ class DuplicateCheck(Base):
     candidate_email = Column(
         String(255),
         nullable=True
+    )
+
+    # Newly saved candidate reference
+    candidate_id = Column(
+      Integer,
+      ForeignKey("candidates.id"),
+      nullable=True
+    )
+
+    # Newly saved CV document reference
+    document_id = Column(
+      Integer,
+      ForeignKey("cv_documents.id"),
+      nullable=True
     )
 
     # Duplicate detection information
