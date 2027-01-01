@@ -62,4 +62,16 @@ export const getRecentDetections = async () => {
   return response.data;
 };
 
+// Export all confirmed CV detection records as CSV
+export const exportDuplicateReport = async () => {
+  const response = await API.get(
+    "/reports/export-csv",
+    {
+      responseType: "blob",
+    }
+  );
+
+  return response.data;
+};
+
 export default API;

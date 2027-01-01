@@ -13,12 +13,15 @@ import {
   Search,
 } from "lucide-react";
 
-import API from "../services/api";
+import API, {
+  exportDuplicateReport,
+} from "../services/api";
 
 const Reports = () => {
   const [stats, setStats] = useState(null);
   const [detections, setDetections] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -36,7 +39,9 @@ const Reports = () => {
         ]);
 
       setStats(statsResponse.data);
-      setDetections(detectionResponse.data.results || []);
+      setDetections(
+        detectionResponse.data.results || []
+      );
 
     } catch (err) {
       console.error("Report loading error:", err);
@@ -45,6 +50,7 @@ const Reports = () => {
         err.response?.data?.detail ||
         "Unable to load report information. Please check the backend server."
       );
+
     } finally {
       setLoading(false);
     }
@@ -54,7 +60,7 @@ const Reports = () => {
     fetchReportData();
   }, []);
 
-  // Filter detection records
+  // Filter detection records displayed in the table
   const filteredDetections = useMemo(() => {
     const search = searchTerm.trim().toLowerCase();
 
@@ -67,7 +73,7 @@ const Reports = () => {
       ]
         .filter(Boolean)
         .some((value) =>
-          value.toLowerCase().includes(search)
+          String(value).toLowerCase().includes(search)
         );
 
       const matchesStatus =
@@ -78,56 +84,39 @@ const Reports = () => {
     });
   }, [detections, searchTerm, statusFilter]);
 
-  // Export detection history as CSV
-  const exportCSV = () => {
-    const headers = [
-      "Candidate Name",
-      "CV Document",
-      "Similarity Score",
-      "Status",
-      "Candidate ID",
-      "Document ID",
-      "Date",
-    ];
+  // Export the complete report directly from the backend
+  const exportCSV = async () => {
+    try {
+      setExporting(true);
 
-    const rows = filteredDetections.map((item) => [
-      item.candidate_name || "",
-      item.filename || "",
-      `${item.similarity_score ?? 0}%`,
-      item.status || "",
-      item.candidate_id ?? "",
-      item.document_id ?? "",
-      item.created_at
-        ? new Date(item.created_at).toLocaleString()
-        : "",
-    ]);
+      const blob = await exportDuplicateReport();
 
-    const escapeCSV = (value) =>
-      `"${String(value).replace(/"/g, '""')}"`;
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
 
-    const csvContent = [
-      headers.map(escapeCSV).join(","),
-      ...rows.map((row) => row.map(escapeCSV).join(",")),
-    ].join("\n");
+      link.href = url;
+      link.download =
+        "cv_duplicate_detection_report.csv";
 
-    const blob = new Blob(
-      ["\uFEFF" + csvContent],
-      { type: "text/csv;charset=utf-8;" }
-    );
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
+      window.URL.revokeObjectURL(url);
 
-    link.href = url;
-    link.download = "cv_detection_report.csv";
+    } catch (err) {
+      console.error("CSV export error:", err);
 
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+      window.alert(
+        "Unable to export the report. Please check the backend server."
+      );
 
-    URL.revokeObjectURL(url);
+    } finally {
+      setExporting(false);
+    }
   };
 
+  // Format numbers
   const formatNumber = (value) => {
     if (value === null || value === undefined) {
       return "N/A";
@@ -136,16 +125,20 @@ const Reports = () => {
     return Number(value).toLocaleString();
   };
 
+  // Format dates
   const formatDate = (value) => {
     if (!value) return "N/A";
 
     return new Date(value).toLocaleString();
   };
 
+  // Format status labels
   const getStatusLabel = (status) => {
     return (status || "Unknown")
       .replaceAll("_", " ")
-      .replace(/\b\w/g, (letter) => letter.toUpperCase());
+      .replace(/\b\w/g, (letter) =>
+        letter.toUpperCase()
+      );
   };
 
   return (
@@ -155,31 +148,40 @@ const Reports = () => {
       <div className="welcome-section">
         <div>
           <h1>Detection Reports</h1>
+
           <p>
-            Review recruitment statistics and duplicate detection history.
+            Review recruitment statistics and duplicate
+            detection history.
           </p>
         </div>
 
         <div className="report-actions">
+
+          {/* Refresh Button */}
           <button
             type="button"
             className="report-refresh-btn"
             onClick={fetchReportData}
-            disabled={loading}
+            disabled={loading || exporting}
           >
             <RefreshCw size={17} />
             Refresh
           </button>
 
+          {/* Export CSV Button */}
           <button
             type="button"
             className="report-export-btn"
             onClick={exportCSV}
-            disabled={loading || filteredDetections.length === 0}
+            disabled={loading || exporting}
           >
             <Download size={17} />
-            Export CSV
+
+            {exporting
+              ? "Exporting..."
+              : "Export CSV"}
           </button>
+
         </div>
       </div>
 
@@ -195,6 +197,7 @@ const Reports = () => {
       {!loading && error && (
         <div className="upload-error">
           <AlertCircle size={18} />
+
           <span>{error}</span>
 
           <button
@@ -216,26 +219,42 @@ const Reports = () => {
 
             <div className="content-card report-stat-card">
               <FileText size={24} color="#2563eb" />
+
               <p>Total CV Documents</p>
-              <h2>{formatNumber(stats.total_cv_documents)}</h2>
+
+              <h2>
+                {formatNumber(stats.total_cv_documents)}
+              </h2>
             </div>
 
             <div className="content-card report-stat-card">
               <Users size={24} color="#7c3aed" />
+
               <p>Total Candidates</p>
-              <h2>{formatNumber(stats.total_candidates)}</h2>
+
+              <h2>
+                {formatNumber(stats.total_candidates)}
+              </h2>
             </div>
 
             <div className="content-card report-stat-card">
               <CopyCheck size={24} color="#d97706" />
+
               <p>Potential Duplicates</p>
-              <h2>{formatNumber(stats.potential_duplicates)}</h2>
+
+              <h2>
+                {formatNumber(stats.potential_duplicates)}
+              </h2>
             </div>
 
             <div className="content-card report-stat-card">
               <ShieldCheck size={24} color="#16a34a" />
+
               <p>Unique Candidates</p>
-              <h2>{formatNumber(stats.unique_candidates)}</h2>
+
+              <h2>
+                {formatNumber(stats.unique_candidates)}
+              </h2>
             </div>
 
           </div>
@@ -258,15 +277,20 @@ const Reports = () => {
 
               <div>
                 <span>Total Detection Records</span>
-                <strong>{detections.length}</strong>
+
+                <strong>
+                  {detections.length}
+                </strong>
               </div>
 
               <div>
                 <span>Confirmed Duplicates</span>
+
                 <strong>
                   {
                     detections.filter(
-                      (item) => item.status === "confirmed"
+                      (item) =>
+                        item.status === "confirmed"
                     ).length
                   }
                 </strong>
@@ -274,10 +298,12 @@ const Reports = () => {
 
               <div>
                 <span>Pending Reviews</span>
+
                 <strong>
                   {
                     detections.filter(
-                      (item) => item.status === "pending"
+                      (item) =>
+                        item.status === "pending"
                     ).length
                   }
                 </strong>
@@ -293,8 +319,10 @@ const Reports = () => {
             <div className="card-heading">
               <div>
                 <h3>Detection History</h3>
+
                 <p>
-                  Duplicate detection records retrieved from PostgreSQL.
+                  Duplicate detection records retrieved
+                  from PostgreSQL.
                 </p>
               </div>
             </div>
@@ -309,18 +337,33 @@ const Reports = () => {
                   type="text"
                   placeholder="Search candidate or CV filename..."
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onChange={(e) =>
+                    setSearchTerm(e.target.value)
+                  }
                 />
               </div>
 
               <select
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value)
+                }
               >
-                <option value="all">All statuses</option>
-                <option value="confirmed">Confirmed</option>
-                <option value="pending">Pending</option>
-                <option value="cancelled">Cancelled</option>
+                <option value="all">
+                  All statuses
+                </option>
+
+                <option value="confirmed">
+                  Confirmed
+                </option>
+
+                <option value="pending">
+                  Pending
+                </option>
+
+                <option value="cancelled">
+                  Cancelled
+                </option>
               </select>
 
             </div>
@@ -342,46 +385,64 @@ const Reports = () => {
                 </thead>
 
                 <tbody>
-                  {filteredDetections.map((item, index) => (
-                    <tr key={item.duplicate_check_id || index}>
+                  {filteredDetections.map(
+                    (item, index) => (
+                      <tr
+                        key={
+                          item.duplicate_check_id || index
+                        }
+                      >
 
-                      <td>
-                        <strong>
-                          {item.candidate_name || "Unknown"}
-                        </strong>
-                      </td>
+                        <td>
+                          <strong>
+                            {item.candidate_name || "Unknown"}
+                          </strong>
+                        </td>
 
-                      <td>{item.filename || "N/A"}</td>
+                        <td>
+                          {item.filename || "N/A"}
+                        </td>
 
-                      <td>
-                        <strong>
-                          {item.similarity_score ?? 0}%
-                        </strong>
-                      </td>
+                        <td>
+                          <strong>
+                            {item.similarity_score ?? 0}%
+                          </strong>
+                        </td>
 
-                      <td>
-                        <span className="status-badge danger">
-                          {getStatusLabel(item.status)}
-                        </span>
-                      </td>
+                        <td>
+                          <span className="status-badge danger">
+                            {getStatusLabel(item.status)}
+                          </span>
+                        </td>
 
-                      <td>{item.candidate_id ?? "N/A"}</td>
+                        <td>
+                          {item.candidate_id ?? "N/A"}
+                        </td>
 
-                      <td>{item.document_id ?? "N/A"}</td>
+                        <td>
+                          {item.document_id ?? "N/A"}
+                        </td>
 
-                      <td>{formatDate(item.created_at)}</td>
+                        <td>
+                          {formatDate(item.created_at)}
+                        </td>
 
-                    </tr>
-                  ))}
+                      </tr>
+                    )
+                  )}
                 </tbody>
               </table>
 
             </div>
 
+            {/* Empty State */}
             {filteredDetections.length === 0 && (
               <div className="empty-files">
                 <FileBarChart size={35} />
-                <p>No matching detection records found.</p>
+
+                <p>
+                  No matching detection records found.
+                </p>
               </div>
             )}
 
