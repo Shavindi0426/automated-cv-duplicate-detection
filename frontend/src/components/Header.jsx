@@ -5,8 +5,10 @@ const Header = () => {
   return (
     <header className="header">
       <div>
-        <h2>Recruitment Dashboard</h2>
-        <p>Monitor your CV processing and duplicate detection activities.</p>
+        <h2>CV Guard – Recruitment Management System</h2>
+        <p>
+          Monitor your CV processing and duplicate detection activities.
+        </p>
       </div>
 
       <div className="header-actions">
@@ -18,7 +20,10 @@ const Header = () => {
           />
         </div>
 
-        <button className="notification-btn" aria-label="Notifications">
+        <button
+          className="notification-btn"
+          aria-label="Notifications"
+        >
           <Bell size={20} />
           <span className="notification-dot"></span>
         </button>
@@ -36,4 +41,3 @@ const Header = () => {
 };
 
 export default Header;
-

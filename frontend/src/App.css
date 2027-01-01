@@ -1258,3 +1258,135 @@ td {
   }
 }
 
+
+/* =====================================
+   SETTINGS PAGE
+===================================== */
+
+.settings-page {
+  padding: 24px;
+}
+
+.settings-card {
+  margin-bottom: 20px;
+  padding: 24px;
+}
+
+.settings-card .card-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-list {
+  margin-top: 18px;
+}
+
+.settings-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 16px 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.settings-item:last-child {
+  border-bottom: none;
+}
+
+.settings-item strong {
+  display: block;
+  color: #1e293b;
+  font-size: 14px;
+  margin-bottom: 5px;
+}
+
+.settings-item p {
+  color: #64748b;
+  font-size: 13px;
+  margin: 0;
+}
+
+.settings-value {
+  color: #2563eb;
+  background: #eff6ff;
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.settings-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #15803d;
+  background: #f0fdf4;
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.settings-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px;
+  margin-bottom: 20px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  color: #1d4ed8;
+}
+
+.settings-info strong {
+  display: block;
+  margin-bottom: 5px;
+}
+
+.settings-info p {
+  color: #475569;
+  font-size: 13px;
+  margin: 0;
+  line-height: 1.6;
+}
+
+/* Settings navigation active state */
+
+.sidebar-settings.active {
+  background: #2563eb;
+  color: #ffffff;
+  border-radius: 10px;
+}
+
+.sidebar-settings {
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.sidebar-settings:hover {
+  background: #1e293b;
+  color: #ffffff;
+}
+
+@media (max-width: 768px) {
+  .settings-page {
+    padding: 16px;
+  }
+
+  .settings-card {
+    padding: 18px;
+  }
+
+  .settings-item {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+}
+

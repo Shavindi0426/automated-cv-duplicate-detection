@@ -10,6 +10,7 @@ import DuplicateResults from "./pages/DuplicateResults";
 import Candidates from "./pages/Candidates";
 import Reports from "./pages/Reports";
 import { Navigate } from "react-router-dom";
+import SettingsPage from "./pages/Settings";
 
 import "./App.css";
 
@@ -29,6 +30,7 @@ function App() {
             <Route path="/candidates" element={<Candidates />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="/settings" element={<SettingsPage />}/>
           </Routes>
         </main>
       </div>
