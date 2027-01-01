@@ -112,12 +112,14 @@
   font-size: 13px;
 }
 
-/* Main content */
 
+/* Main content spacing */
 .main-content {
   flex: 1;
   min-width: 0;
+  padding-left: 24px;
 }
+
 
 /* Header */
 
@@ -1389,4 +1391,180 @@ td {
     gap: 10px;
   }
 }
+
+
+/* =====================================
+   HEADER TITLE ENHANCEMENTS
+===================================== */
+
+.header h2 {
+  font-size: 25px;
+  font-weight: 750;
+  letter-spacing: -0.6px;
+  color: #172554;
+  margin-bottom: 5px;
+  transition: color 0.3s ease;
+}
+
+.header h2:hover {
+  color: #2563eb;
+}
+
+.header p {
+  font-size: 14px;
+  color: #64748b;
+}
+
+/* =====================================
+   SIDEBAR NAVIGATION ENHANCEMENTS
+===================================== */
+
+.nav-link,
+.sidebar-settings {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  margin: 5px 0;
+  border-radius: 10px;
+  color: #cbd5e1;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  transition:
+    background 0.25s ease,
+    color 0.25s ease,
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+/* Hover effect */
+.nav-link:hover,
+.sidebar-settings:hover {
+  background: #243653;
+  color: #ffffff;
+  transform: translateX(4px);
+}
+
+/* Navigation icons */
+.nav-link svg,
+.sidebar-settings svg {
+  transition:
+    color 0.25s ease,
+    transform 0.25s ease;
+}
+
+/* Icon hover effect */
+.nav-link:hover svg,
+.sidebar-settings:hover svg {
+  color: #60a5fa;
+  transform: scale(1.12);
+}
+
+/* Active navigation item */
+.nav-link.active,
+.sidebar-settings.active {
+  background: linear-gradient(
+    100deg,
+    #2563eb,
+    #3b82f6
+  );
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+}
+
+/* Active icon */
+.nav-link.active svg,
+.sidebar-settings.active svg {
+  color: #ffffff;
+}
+
+/* Smooth active state */
+.nav-link.active:hover,
+.sidebar-settings.active:hover {
+  background: linear-gradient(
+    100deg,
+    #1d4ed8,
+    #2563eb
+  );
+  color: #ffffff;
+  transform: translateX(3px);
+}
+
+/* Keyboard accessibility */
+.nav-link:focus-visible,
+.sidebar-settings:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 3px;
+}
+
+
+/* =====================================
+   BRAND LOGO ENHANCEMENT
+===================================== */
+
+.brand-icon {
+  background: linear-gradient(
+    135deg,
+    #2563eb,
+    #7c3aed
+  );
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+  transition: transform 0.25s ease;
+}
+
+.brand-icon:hover {
+  transform: scale(1.06);
+}
+
+.brand h2 {
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -0.4px;
+}
+
+
+
+/* =====================================
+   GLOBAL PAGE SPACING
+===================================== */
+
+/* Space between sidebar and main content */
+.main-content {
+  min-width: 0;
+  padding-left: 18px;
+}
+
+/* Space below the header */
+.main-content > .dashboard-page,
+.main-content > .upload-page,
+.main-content > .duplicate-results-page,
+.main-content > .candidates-page,
+.main-content > .reports-page,
+.main-content > .settings-page {
+  padding: 28px 32px 32px;
+}
+
+/* Consistent spacing for page headings */
+.welcome-section {
+  margin-bottom: 28px;
+}
+
+/* Responsive spacing */
+@media (max-width: 768px) {
+  .main-content {
+    padding-left: 0;
+  }
+
+  .main-content > .dashboard-page,
+  .main-content > .upload-page,
+  .main-content > .duplicate-results-page,
+  .main-content > .candidates-page,
+  .main-content > .reports-page,
+  .main-content > .settings-page {
+    padding: 20px 16px;
+  }
+}
+
 
